@@ -1,0 +1,73 @@
+\section{Methodolodgy}
+Our proposed agentic memory system draws inspiration from the Zettelkasten method, implementing a dynamic and self-evolving memory system that enables LLM agents to maintain long-term memory without predetermined operations. The system's design emphasizes atomic note-taking, flexible linking mechanisms, and continuous evolution of knowledge structures.
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=\linewidth]{figure/framework.pdf}
+%\caption{fig1}
+\centering
+% \captionsetup{font={small}}
+% \vspace{-1.0em}
+\caption{Our \ours architecture comprises three integral parts in memory storage. During note construction, the system processes new interaction memories and stores them as notes with multiple attributes. The link generation process first retrieves the most relevant historical memories and then employs an LLM to determine whether connections should be established between them. The concept of a 'box' describes that related memories become interconnected through their similar contextual descriptions, analogous to the Zettelkasten method. However, our approach allows individual memories to exist simultaneously within multiple different boxes. During the memory retrieval stage, we extract query embeddings using a text encoding model and search the memory database for relevant matches. When related memory is retrieved, similar memories that are linked within the same box are also automatically accessed.}
+\label{fig:framework}
+\vspace{-1.0em}
+\end{figure*}
+
+\subsection{Note Construction}
+Building upon the Zettelkasten method's principles of atomic note-taking and flexible organization, we introduce an LLM-driven approach to memory note construction. When an agent interacts with its environment, we construct structured memory notes that capture both explicit information and LLM-generated contextual understanding. Each memory note $m_i$ in our collection $\mathcal{M} = \{m_1, m_2, ..., m_N\}$ is represented as:
+\begin{equation}
+m_i = \{c_i, t_i, K_i, G_i, X_i, e_i, L_i\}
+\end{equation}
+where $c_i$ represents the original interaction content, $t_i$ is the timestamp of the interaction, $K_i$ denotes LLM-generated keywords that capture key concepts, $G_i$ contains LLM-generated tags for categorization, $X_i$ represents the LLM-generated contextual description that provides rich semantic understanding, and $L_i$ maintains the set of linked memories that share semantic relationships.
+To enrich each memory note with meaningful context beyond its basic content and timestamp, we leverage an LLM to analyze the interaction and generate these semantic components. The note construction process involves prompting the LLM with carefully designed templates $P_{s1}$:
+\begin{equation}
+K_i,G_i,X_i \leftarrow   \text{LLM} (c_i \; \Vert t_i \; \Vert P_{s1})
+\end{equation}
+Following the Zettelkasten principle of atomicity, each note captures a single, self-contained unit of knowledge. To enable efficient retrieval and linking, we compute a dense vector representation via a text encoder~\cite{sentence-bert} that encapsulates all textual components of the note:
+\begin{equation}
+e_i = f_{\text{enc}}[\; \text{concat}(c_i, K_i, G_i, X_i)\;]
+\end{equation}
+By using LLMs to generate enriched components, we enable autonomous extraction of implicit knowledge from raw interactions. The multi-faceted note structure ($K_i$, $G_i$, $X_i$) creates rich representations that capture different aspects of the memory, facilitating nuanced organization and retrieval. Additionally, the combination of LLM-generated semantic components with dense vector representations provides both context and computationally efficient similarity matching.
+
+\subsection{Link Generation}
+Our system implements an autonomous link generation mechanism that enables new memory notes to form meaningful connections without predefined rules. When the constrctd memory note $m_n$ is added to the system, we first 
+leverage its semantic embedding for similarity-based retrieval. 
+For each existing memory note $m_j \in \mathcal{M}$, we compute a similarity score:
+\begin{equation}
+s_{n,j} = \frac{e_{n} \cdot e_j}{|e_{n}| |e_j|} 
+\end{equation}
+The system then identifies the top-$k$ most relevant memories:
+\begin{equation}
+    \mathcal{M}_{\text{near}}^n = \{m_j | \; \text{rank}(s_{n,j}) \leq k, m_j \in \mathcal{M}\}
+\end{equation}
+Based on these candidate nearest memories, we prompt the LLM to analyze potential connections based on their potential common attributes. Formally, the link set of memory $m_n$ update like:
+\begin{equation}
+    L_i \leftarrow   \text{LLM} (m_n \; \Vert  \mathcal{M}_{\text{near}}^n \; \Vert P_{s2})
+\end{equation}
+Each generated link $l_i$ is structured as:
+$L_i = \{m_{i},..., m_{k}\}$. 
+By using embedding-based retrieval as an initial filter, we enable efficient scalability while maintaining semantic relevance. \ours can quickly identify potential connections even in large memory collections without exhaustive comparison.
+More importantly, the LLM-driven analysis allows for nuanced understanding of relationships that goes beyond simple similarity metrics. The language model can identify subtle patterns, causal relationships, and conceptual connections that might not be apparent from embedding similarity alone. We implements the Zettelkasten principle of flexible linking while leveraging modern language models. The resulting network emerges organically from memory content and context, enabling natural knowledge organization.
+
+\subsection{Memory Evolution}
+After creating links for the new memory, \ours evolves the retrieved memories based on their textual information and relationships with the new memory. For each memory $m_j$ in the nearest neighbor set $\mathcal{M}_{\text{near}}^n$, the system determines whether to update its context, keywords, and tags. This evolution process can be formally expressed as:
+\begin{equation}
+    m_j^* \leftarrow   \text{LLM} (m_n \; \Vert  \mathcal{M}_{\text{near}}^n \setminus m_j  \;  \Vert m_j \;  \Vert P_{s3})
+\end{equation}
+The evolved memory $m_j^*$ then replaces the original memory $m_j$ in the memory set $\mathcal{M}$. This evolutionary approach enables continuous updates and new connections, mimicking human learning processes. As the system processes more memories over time, it develops increasingly sophisticated knowledge structures, discovering higher-order patterns and concepts across multiple memories. This creates a foundation for autonomous memory learning where knowledge organization becomes progressively richer through the ongoing interaction between new experiences and existing memories.
+
+\subsection{Retrieve Relative Memory}
+In each interaction, our \ours performs context-aware memory retrieval to provide the agent with relevant historical information. Given a query text $q$ from the current interaction, we first compute its dense vector representation using the same text encoder used for memory notes:
+\begin{equation}
+e_q = f_{\text{enc}}(q)
+\end{equation}
+The system then computes similarity scores between the query embedding and all existing memory notes in $\mathcal{M}$ using cosine similarity:
+\begin{equation}
+s_{q,i} = \frac{e_q \cdot e_i}{|e_q| |e_i|}, \text{where} \;  e_i \in m_i,\; \forall m_i \in \mathcal{M}
+\end{equation}
+Then we retrieve the k most relevant memories from the historical memory storage to construct a contextually appropriate prompt.
+\begin{equation}
+\mathcal{M}_{\text{retrieved}} = \{m_i | \text{rank}(s_{q,i}) \leq k, m_i \in \mathcal{M}\}
+\end{equation}
+These retrieved memories provide relevant historical context that helps the agent better understand and respond to the current interaction. The retrieved context enriches the agent's reasoning process by connecting the current interaction with related past experiences stored in the memory system.
+

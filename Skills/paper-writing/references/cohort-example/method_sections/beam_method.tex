@@ -1,0 +1,48 @@
+\section{\ourmethod: Improving Memory Capabilities of LLMs}
+
+Inspired by research in human cognitive science \citep{sridhar2023cognitive,binder2011neurobiology}, humans employ two primary mechanisms for remembering and using knowledge: \textit{episodic memory}, the ability to recall specific personal experiences along with their context, and \textit{working memory}, the capacity to retain and manipulate information about recent events over short periods. In addition, maintaining notes on a \textit{scratchpad} provides an external record that supports long-term recall and later retrieval. Since answering questions in long-context conversations similarly requires integrating past experiences and accumulated knowledge, we introduce a method that emulates these strategies by combining episodic recall, short-term working memory, and an external scratch-pad mechanism.
+
+
+\begin{figure}[t]    
+\includegraphics[width=\textwidth]{Figures/method.pdf}
+    \caption{Overview of the \ourmethod framework.
+    The system combines (i) \textbf{episodic retrieval}, (ii) a \textbf{scratchpad} and (iii) a \textbf{working memory buffer}. At inference, relevant items from the index and scratchpad, together with the full working memory, are integrated to generate the final response.}
+    \label{fig:diagram}
+\end{figure}
+
+\paragraph{Overview:}
+An overview of our method is shown in Figure~\ref{fig:diagram}.
+Given a question $x$ about a conversation $\mathcal{T} = \{t_i\}_{i=1}^{|\mathcal{T}|}$, where $|\mathcal{T}|$ is the total number of turns, the framework first queries a retrieval model $R$ to obtain $k$ relevant segments from $\mathcal{T}$, simulating recall from episodic memory:
+$E = R(x, k, \mathcal{T})$.
+Next, the most recent $z$ dialogue pairs of the conversation are selected to form the working memory,
+$W = \{ t_{|\mathcal{T}|-i} \}_{i=0}^{z}$.
+In parallel, a pre-constructed scratchpad $S_{|\mathcal{T}|}$ contains up to $m$ salient notes.
+A filtering function $f$ retains only the items pertinent to $x$, yielding
+$S_{x} = f(S_{|\mathcal{T}|}, x)$.
+Finally, the LLM $\pi$ generates the answer by conditioning on the question and these three memory components,
+$y = \pi(x, E, W, S_{x})$ using the prompt shown in Listing~\ref{rag_answer_generation} in Appendix~\ref{sec:prompts}.
+The remainder of this section details the construction and logic of each component in this pipeline.
+
+\subsection{Retrieval from the Conversation}
+
+\paragraph{Indexing the Conversation:}
+
+After each user–assistant turn (Figure~\ref{fig:diagram}, top), we apply Qwen2.5-32B-AWQ \citep{qwen2.5} with the prompt in Listing~\ref{kv_extraction} (Appendix~\ref{sec:prompts}) to extract key–value pairs and a summary of the interaction. Keys represent entities and values capture attributes or descriptive details, providing fine-grained, event-level indices analogous to hippocampal memory traces \citep{teyler1986hippocampal}. These key–value pairs and summaries are embedded using the BAAI/bge-small-en-v1.5 embedding model \citep{bge_small_en_v1.5} and stored in a vector database as keys, while the original dialogue segments are kept as values to ensure faithful grounding.
+
+\paragraph{Retrieval from the Index:} To retrieve information from the conversation as episodic memory, we embed the question $x$ using the same embedding model and compare it against the stored keys in the index, and the original dialogue segments corresponding to the top $k$ nearest neighbors are returned.
+
+
+\subsection{Scratchpad Formation and Utilization}
+
+\paragraph{Construction:}
+
+In addition to episodic memory (Figure \ref{fig:diagram}, middle pathway), we build a higher-level representation that preserves information beyond individual dialogue events. It integrates semantic knowledge (facts and concepts), autobiographical details (life events), prospective memory (future intentions), and contextual metadata (time, place, acquisition context) \citep{binder2011neurobiology}. For each dialogue pair, we use Qwen2.5-32B-AWQ with the prompt in Listing \ref{scratchpad_creation} (Appendix \ref{sec:prompts}) to reason over the current and preceding turn and extract salient content. The resulting “scratchpad'' is iteratively merged with earlier versions; once content exceeds a 30K-token threshold—substantially shorter than the raw conversation—it is compressed into a 15K-token summary by GPT-4.1-nano using the prompt in Listing~\ref{summary_creation}. This process maintains efficiency and long-term coherence, analogous to the gradual abstraction of semantic memory in humans. Unlike the episodic index, the scratchpad is not stored in a retrieval database but is provided directly as contextual input during inference.
+
+\paragraph{Filtering Scratchpad (function $f$):}
+
+During inference, the scratchpad is selectively filtered with respect to the question. It is first divided into semantically coherent chunks using \emph{semantic chunking}. \footnote{\texttt{SemanticChunker} in LangChain is used, which segments text into variable-length passages based on semantic rather than fixed token windows.} Each chunk is evaluated by Qwen2.5-32B-AWQ with the prompt in Listing~\ref{noise_filtering} (Appendix~\ref{sec:prompts}), which assigns a binary relevance label (\texttt{yes}/\texttt{no}). Only the chunks judged relevant are retained, producing a condensed representation of scratchpad that is passed to the response generator.
+
+
+
+
+

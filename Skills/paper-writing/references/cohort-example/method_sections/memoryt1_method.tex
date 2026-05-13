@@ -1,0 +1,133 @@
+\section{Memory-T1}
+Temporal reasoning over extended, multi-session dialogues presents a significant challenge in conversational AI. The task requires agents to navigate vast and noisy memory banks to retrieve temporally accurate and contextually relevant information, a process where existing models often fail. To address this, we propose Memory-T1, a novel framework for temporal-aware memory retrieval. We proceed as follows: Section \ref{sec:problem_formulation} provides a formal problem definition, Section \ref{sec:memory-t1} details the Memory-T1 framework, and Section \ref{sec:reward} describes the reward design used to train the agent.
+
+\subsection{Problem Formulation}
+\label{sec:problem_formulation}
+Temporal reasoning in multi-session scenarios is formulated as a QA task (Figure \ref{fig:problem}): given a user query $q$, the goal is to produce an answer $a$  grounded in the dialogue history. The dialogue history is represented as a memory bank 
+$\mathcal{M} \equiv [(\tau_1,S_1), (\tau_2,S_2), \dots, (\tau_N,S_N)]$, 
+where each session $S_i$ is associated with a timestamp $\tau_i$ and 
+consists of a sequence of utterances paired with referenced events:
+\begin{equation}
+S_i=\{(u_{i1}, \mathcal{E}_{i1}), (u_{i2}, \mathcal{E}_{i2}), \dots, (u_{iL_i}, \mathcal{E}_{iL_i})\},
+\end{equation}
+where $u_{ij}$ denotes the $j$-th utterance in session $i$, and 
+$\mathcal{E}_{ij} = \{ e_{1}, e_{2}, \dots, e_{K} \}$ 
+is the set of events mentioned in that utterance.  
+Each event $e_k$ can be optionally annotate with a semantic descriptor $\kappa_k$ 
+and a temporal span $(t^{\text{start}}_k, t^{\text{end}}_k)$ (see Figure \ref{fig:problem}). These annotations are introduced solely for training-time reward computation and are never accessible during inference. Details of the annotation process are provided in the Appendix \ref{app:dataset_annotation}.  
+
+\subsection{Memory-T1: Temporal-Aware Memory Retrieval}
+\label{sec:memory-t1}
+
+\textsc{Memory-T1} is a temporal-aware memory retrieval framework designed for multi-session dialogue agents. Its architecture follows a coarse-to-fine filtering principle to efficiently identify relevant and temporally consistent memories from a vast and noisy dialogue history. The process is organized into two main phases: Candidate Generation and Fine-grained Selection.
+
+\textbf{Phase 1: Candidate Generation}: 
+This initial phase aims to rapidly prune the large-scale memory repository down to a manageable set of high-recall candidates. It consists of two sequential filtering stages:
+\begin{enumerate}
+\item \textbf{Temporal Filtering:} Given a user query q, an LLM first predicts its target temporal window $(t_{\text{start}}, t_{\text{end}})$. This predicted scope acts as a hard filter to discard all sessions whose timestamps do not overlap with this range, drastically reducing the search space and getting temporally-filtered sessions set $M_\text{temp}$, which is a subset of the given memory bank $M$ ($M_\text{temp} \in M$).
+\item \textbf{Relevance Filtering:} From the temporally-filtered sessions, we then use retriever to rank the remaining sessions by textual relevance to the query. This step further narrows the pool to a manageable size that fits within the agent's context budget, while preserving sessions that are both temporally and textually pertinent. The top-ranked sessions form the candidate pool C, formally defined as:
+\begin{equation}
+\mathcal{C} = \underset{(\tau_i, S_i) \text{ s.t. } t_{\text{start}} \le \tau_i \le t_{\text{end}}}{\text{arg top-}k} \left( \text{Retriever}(q, S_i) \right)
+\end{equation}
+\end{enumerate}
+\paragraph{Phase 2: Fine-grained Selection via Reinforcement Learning.}
+While the candidate set is highly relevant, it may still contain temporally imprecise or misleading information. Reinforcement learning enables the agent to refine its evidence selection policy under reward signals that directly penalize incorrect or temporally inconsistent citations. In this way, RL encourages the model to disambiguate noisy candidates and learn robust mappings between cited evidence and generated answers. Therefore, after identifying the candidate pool $\mathcal{C}$ in Phase 1, we employ an RL-finetuned model to perform the final evidence selection and answer generation in an end-to-end manner.
+
+The agent policy $\pi_\theta$ takes the query q and candidate pool $\mathcal{C}$ as input and generates a single, composite output string. This output is structured to explicitly cite the session IDs used as evidence, followed by the natural language answer. For example, a valid generation would be:
+$\{selected\_memory: \lbrack session\_3, session\_16\rbrack.\ answer: 19\ days.\}$ From this generated string, we can parse both the selected evidence subset \( S \subseteq \mathcal{C} \) (e.g., $[session\_3, session\_16]$) and the final answer \( a \). This integrated action space allows the model to learn the direct link between the evidence it cites and the answer it produces. This agent learns a policy $\pi_\theta(S \mid q, \mathcal{C})$ to select a subset of evidence sessions $S$ from the candidate pool $\mathcal{C}$ given the query $q$.
+
+To train this policy, we employ \textbf{Group Relative Policy Optimization (GRPO)} \citep{zheng2025group}, an effective RL algorithm for LLM fine-tuning that mitigates high reward variance by using a batch-average baseline. Our overall objective is to maximize the following function:
+\begin{equation}
+\begin{split}
+\max_{\theta} J_{\text{GRPO}}(\theta) ={}& \mathbb{E}_{(q,\mathcal{C})\sim\mathcal{D}, \{(\mathcal{S}_j, a_j)\}\sim\pi_{\text{ref}}} \left[ \frac{1}{G}\sum_{j=1}^{G} \min\left(r_j(\theta)\hat{A}_j, \text{clip}(r_j(\theta), 1-\epsilon, 1+\epsilon)\hat{A}_j\right) \right] \\
+& - \beta \mathbb{E}_{(q,\mathcal{C})\sim\mathcal{D}} \left[ D_{\text{KL}}\left(\pi_\theta(\cdot|(q,\mathcal{C})) \,\|\, \pi_{\text{ref}}(\cdot|(q,\mathcal{C}))\right) \right].
+\end{split}
+\label{eq:grpo_objective}
+\end{equation}
+Following a structure similar to PPO \citep{schulman2017proximal}, we first define a probability ratio $r_k(\theta) = \frac{\pi_\theta((\mathcal{S}_j, a_j)) | (q, \mathcal{C}))}{\pi_{\text{ref}}((\mathcal{S}_j, a_j)) | (q, \mathcal{C}))}$, where $\mathcal{S}_j$ and $a_j$ represent the evident session id set and answer in $j$-th generated output. Here, $\epsilon$ is a clipping hyperparameter that restricts the size of policy updates. The advantage estimate $\hat{A}_j$ corresponding to a sampled generation that yields the pair $(S_j,a_j)$ is calculated against the batch-average reward:
+\begin{equation}
+\hat{A}((q,C), (\mathcal{S}_j, a_j)) = R((q,C), (\mathcal{S}_j, a_j)) - \frac{1}{G}\sum_{j=1}^{G}R((q,C), (\mathcal{S}_j, a_j)).
+ \label{eq:advantage}
+\end{equation}
+The reward $R$ is given by a multi-level function in Section~\ref{sec:reward}. The second term in Eq. (\ref{eq:grpo_objective}) is a KL divergence penalty regularizing the current policy $\pi_\theta$ against a frozen reference $\pi_{\text{ref}}$ to ensure training stability. Algorithmic details are in Appendix \ref{app:algorithms}.
+
+\subsection{Reward Design}
+\label{sec:reward}
+In this section, we describe the design of our verifiable rewards. The core motivation of the multi-level reward is to address the limitation of sparse supervision. As shown in Table~\ref{tab:results}, models such as MemAgent \citep{yu2025memagent}, which are trained solely on answer accuracy ($R_a$), fail to develop effective temporal reasoning abilities. Thus, it is necessary to jointly optimize evidence grounding ($R_g$, ensuring the correct sessions are used) and temporal consistency ($R_t$, ensuring temporal alignment with query) to form a dense, structured reward signal. Since all rewards assume that the model output can be successfully parsed into the required format (e.g., $\{selected\_memory: ....\ answer:....\}$), we assign a fixed penalty of $-0.5$ if parsing fails.The overall reward is defined as:
+\begin{equation}
+R =
+\begin{cases}
+w_a R_a + w_g R_g + w_t R_t, & \text{if parsing succeeds},\\[6pt]
+-0.5, & \text{otherwise},
+\end{cases}
+\quad R \in [-1,1].
+\end{equation}
+
+where $w_a, w_g, w_t$ are tunable weights with $w_a + w_g + w_t = 1$. Exact values are in Appendix~\ref{app:hyberparamters}, and sensitivity to different settings is analyzed in Appendix~\ref{sec:sensitive_analysis}.
+
+\paragraph{Accuracy Reward ($R_a$)}
+This reward ensures that the final predicted answer is correct, providing the most direct supervision signal for the agent’s output quality. As tasks require different answer formats, $R_a$ is a multifaceted metric tailored to four main types, each with a specialized evaluation function. For \textbf{Option Answers} (e.g., "A", "A C"), we use a strict Exact Match (EM). For numerical answers involving dates or durations, we employ more flexible metrics: \textbf{Timestamp} answers (e.g., "2024-09-01") are assessed with Unit-aware Accuracy, while \textbf{Time Interval} answers (e.g., "13 days") use $\epsilon$-Exact Match ($\epsilon$-EM). Finally, for sequential answers like \textbf{Event Order}, we use Hamming Accuracy to credit partial correctness. The final reward $R_a$ is normalized to the range $[-1, 1]$, with detailed formulations in Appendix~\ref{reward_extra}.
+
+\paragraph{Evidence Grounding Reward ($R_g$)} 
+This reward encourages the model to retrieve and utilize information from the correct dialogue session(s). Specifically, this reward is calculated by comparing the set of session IDs $\mathcal{C}$ cited by the agent against the gold-standard evidence set, $M^*$, provided in the dataset. The degree of match is quantified using the Jaccard Index, which measures similarity by dividing the size of the intersection of the two sets by the size of their union. This score is then scaled to range $[-1, 1]$  where a perfect match (Jaccard Index of 1) corresponds to a reward of +1, and a complete mismatch (Jaccard Index of 0) results in a reward of -1.
+
+\paragraph{Temporal Consistency Reward ($R_t$):}
+This reward component enforces a fine-grained temporal alignment between the selected sessions and the query. It is composed of two sub-rewards: chronological proximity ($R_s$) and temporal coverage ($R_f$).
+\begin{equation}
+R_t = \alpha R_s + \beta R_f, \quad (\alpha + \beta = 1)
+\end{equation}
+
+\paragraph{\textbf{1.Chronological Proximity ($R_s$, session-level):} }
+This reward measures the temporal distance between the selected session timestamp $U$ and the gold temporal range $I_Q$ of user query. Recognizing that a hard-cutoff penalty is too rigid for the temporal ambiguities in real-world dialogues (e.g., timezone shifts, extended topics), we employ a logistic function to create a soft, differentiable penalty that better handles this imprecision. The reward is formulated as:
+\begin{equation}
+R_s = \frac{c}{1 + \exp(x)} - d, \quad R_s \in (-d,\,c-d],
+\end{equation}
+where the normalized distance $x$ is defined as:
+\begin{equation}
+x := \frac{\mathrm{gap}(U,I_Q) - m}{s}.
+\end{equation}
+
+Here, $\mathrm{gap}(U,I_Q)$ is the minimum temporal distance (in days) between spans $U$ and $I_Q$ (zero if they overlap). The hyperparameters offer fine-grained control: the tolerance margin $m$  sets a penalty-free grace period (e.g., 7 days), the scale factor $s$ controls the penalty curve sharpness, and the parameters $c, d$ scale the final reward magnitude (to a range ($-0.5, 1\rbrack$). This logistic approach ensures that sessions close to $Q$ are highly rewarded while distant sessions are penalized. For detailed settings, please refer to Appendix \ref{app:hyberparamters}.
+
+% \paragraph{\textbf{2. Chronological Fidelity ($R_f$, utterance-level).}}
+% While $R_s$ ensures the selected session is temporally relevant, $R_f$ inspects the fine-grained temporal quality of the \emph{individual utterances} within that session. The goal is to reward sessions that are dense with temporally aligned evidence. To calculate this, we first identify a set of potentially evidential utterances $U_{\text{rel}} \subseteq U$ by filtering for high text similarity to the query (e.g., score $>0.2$). For each individual utterance $u \in U_{\text{rel}}$, we assign a discrete alignment score, $r_u(u, I_Q)$, based on its temporal overlap with time range $I_Q$ of the query q:
+% \begin{equation}
+% r_u(u, I_Q) =
+% \begin{cases}
+% +1, & \text{if utterance } u \text{'s time range is fully within } I_Q,\\[2pt]
+% +0.5, & \text{if utterance } u \text{'s time range partially overlaps with } I_Q,\\[2pt]
+% -1, & \text{if there is no overlap with } I_Q.
+% \end{cases}
+% \end{equation}
+
+% The final chronological fidelity reward for the entire session $U$, denoted as $R_f$, is the average of these individual scores. This aggregation measures the overall temporal quality of the evidence within the session, normalized by the number of relevant utterances:
+% \begin{equation}
+% R_f(U, I_Q) =
+% \begin{cases}
+% \dfrac{1}{|U_{\text{rel}}|}\, \displaystyle\sum_{u \in U_{\text{rel}}} r_u(u, I_Q), & \text{if } |U_{\text{rel}}| > 0,\\[10pt]
+% 0, & \text{otherwise.}
+% \end{cases}
+% \end{equation}
+
+\paragraph{\textbf{2. Chronological Fidelity ($R_f$, utterance-level).}}
+While $R_s$ handles session-level relevance, $R_f$ evaluates the fine-grained quality of \emph{events} within each utterance. It rewards sessions dense with evidence that is temporally aligned with the time range of the query, $I_Q$.
+First, we assign a discrete score $r_e$ to each event $e$ based on its temporal overlap with $I_Q$:
+\begin{equation}
+r_e(e, I_Q) =
+\begin{cases}
++1, & \text{if the time range of event $e$ is fully within } I_Q,\\
++0.5, & \text{if partially overlaps with } I_Q,\\
+-1, & \text{if no overlap with } I_Q.
+\end{cases}
+\end{equation}
+The final fidelity reward $R_f$ is then calculated by first averaging these event scores within each relevant utterance ($u \in U_{\text{rel}}$), and then averaging the resulting utterance scores across the session:
+\begin{equation}
+R_f(U, I_Q) =
+\begin{cases}
+\dfrac{1}{|U_{\text{rel}}|} \displaystyle\sum_{u \in U_{\text{rel}}} \left( \frac{1}{|E_u|} \sum_{e \in E_u} r_e(e, I_Q) \right), & \text{if } |U_{\text{rel}}| > 0, \\[10pt]
+0, & \text{otherwise.}
+\end{cases}
+\end{equation}
+
+This reward structure effectively penalizes a common failure mode: selecting a session from the correct time period but grounding the answer in a textually similar but temporally incorrect utterance from within it. It incentivizes the agent to select sessions that are not just broadly relevant but also \emph{densely packed with chronologically precise evidence}. By combining these three reward signals ($R_a, R_g, R_t$), our multi-level reward structure guides the agent to develop a robust, generalizable temporal reasoning policy that does not overfit to superficial cues.
+

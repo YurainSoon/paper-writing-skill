@@ -1,0 +1,65 @@
+\section{Methodology}
+This section defines the task and data format, constructs a dynamical memory association framework, details an entropy-based router for better-suited granularity, and outlines strategies for retrieving and filtering high-quality contextual information for response generation.
+
+\subsection{Preliminary}
+Our work focuses on building personalized assistants through long-term conversational memory, where the system leverages multi-session user-agent interactions (referred to as memory) to construct an external memory bank $\mathcal{M}$. Without loss of generality, the $i$-th session $S_i = \{(u_j^{(i)}, a_j^{(i)})\}_{j=1}^{n_i}$ contains $n_i$ dialogue turns of user utterances $u_j^{(i)}$ and assistant responses $a_j^{(i)}$.
+When the assistant receives a query $q$, our aim is to retrieve relevant memories $\mathcal{M}_{\text{rel}} \subseteq \mathcal{M}$ through multi-granular associations across session-level $S$, turn-level $T$, keyword-level $K$, and summary-level $U$, then generates responses via $a = \text{LLM}(q, \mathcal{M}_{\text{rel}})$. The core challenges involve establishing cross-granular memory association and learning adaptive granularity selection $\psi: q \rightarrow \{\alpha_s, \alpha_t, \alpha_k, \alpha_s\}$ to balance information completeness and retrieval noise.
+
+\subsection{Multi-Granularity Association Construction}
+Existing methods mainly encode memories into vector libraries (e.g., session-level chunks) and directly retrieve information via similarity search \citep{contriever, MPC,memochat}. However, such approaches overlook deeper associations between memories. To address this, we propose an associative memory construction process that captures multi-granular relationships.
+
+\textbf{Multi-Granular Memory Metadata.}
+For the $i$-th session \( S_i \), multi-granularity metadata is generated using LLMs, including a session summary \( U_i \) and keywords \( K_i \). Additionally, the session is segmented into multiple turns \( T_i \). Formally, 
+\begin{equation}
+    U_i, K_i = f_{\text{LLM}}(S_i), \quad T_i = \text{segment}(S_i)
+\end{equation}
+Here, \( f_{\text{LLM}} \) denotes LLM processing function, and \( \text{segment} \) represents segmentation operation. The resulting memory chunk \( M_i \) combines the session-level \( S_i \), turn-level dialogues \( T_i \), summary \( U_i \), and keywords \( K_i \), and is stored in memory bank as:
+\begin{equation}
+M_i = \{S_i, T_i, U_i, K_i\} \in \mathcal{M}
+\end{equation}
+
+\textbf{Dynamical Memory Association.} 
+When a new memory \( \mathcal{M}_{\text{new}} \) is added, the current memory bank \( \mathcal{M}_{\text{cur}} \) is updated as \( \mathcal{M}_{\text{cur}} \leftarrow \mathcal{M}_{\text{cur}} \cup \mathcal{M}_{\text{new}} \). To establish associations between \( \mathcal{M}_{\text{new}} \) and historical memories, a Gaussian Mixture Model (GMM)-based clustering strategy \citep{rasmussen1999infinite} is used. All memories are encoded into dense vectors \( e(\mathcal{M}_{\text{cur}}) \) and \( e(\mathcal{M}_{\text{new}}) \) by Contriever \citep{contriever}, and pairwise similarity scores are computed between \( e(\mathcal{M}_{\text{new}}) \) and each \( e(\mathcal{M}_j) \in e(\mathcal{M}_{\text{cur}}) \). The resulting set of similarity vectors \( \mathbf{s}_{\text{sim}} \) is clustered by GMM into two probabilistic sets:  
+\begin{itemize}[leftmargin=*]
+    \item \textbf{Accept Set}: Memories with high similarity to \( \mathcal{M}_{\text{new}} \), forming direct associations with \( \mathcal{M}_{\text{new}} \).
+    \item \textbf{Reject Set}: Irrelevant memories, excluded from immediate connections with \( \mathcal{M}_{\text{new}} \).
+\end{itemize}  
+Note that the similarity vectors are computed with granularity-specific information, meaning that each granularity of \( \mathcal{M}_{\text{new}} \) is treated as a node and used to establish connections with nodes in \( \mathcal{M}_{\text{cur}} \).
+We maintain an association graph \( \mathcal{A}_{\text{cur}} \) to store the connections in \( \mathcal{M} \), which is updated as \( \mathcal{A}_{\text{cur}} \leftarrow \mathcal{A}_{\text{cur}} \cup \mathcal{A}_{\text{new}} \), where \( \mathcal{A}_{\text{new}} \) represents the edges between \( \mathcal{M}_{\text{new}} \) and its \textbf{accept set}. This process mimics human-like memory consolidation by selectively reinforcing contextually related memories.
+
+\begin{figure}
+\centering
+\includegraphics[width=0.98\columnwidth]{img/method.pdf}
+\caption{Overall Framework. In the first phase, we leverage  LLM agent to generate multi-granularity information and construct Memory Association using GMM. In the second phase, given a query, we perform multi-granularity routing based on entropy and utilize PPR algorithm to search for key nodes. Finally, we filter the information to obtain the answer.}
+\label{fig:Overall Framework}
+\end{figure}
+
+\subsection{Multi-Granularity Router}
+Existing methods rely on single predefined granularity for memory retrieval, limiting their ability to adaptively prioritize fine- or coarse-grained information based on query \citep{MPC,RecurSum,raptor}. To address this, we propose an entropy-based router that adaptively selects the better-suited granularity for each query.
+
+\textbf{Entropy-Driven Granularity Selection.}
+For a query \( q \), we first compute its similarity to all memory chunks across each granularity level \( g \in \{ \text{session, turn, summary, keyword} \} \). Let \( \boldsymbol{s}^g = [\text{sim}(q, M_1^g), \dots, \text{sim}(q, M_n^g)] \) denote the similarity scores between \( q \) and n memories chunks at granularity \( g \). We normalize \( \boldsymbol{s}^g \) into a probability distribution $p^g(\boldsymbol{s}^g)$ and calculate its Shannon entropy:
+\begin{equation} \label{equation:h_g}
+H^g = -\sum_{i=1}^n p^g_i(\boldsymbol{s}^g) \log p^g_i(\boldsymbol{s}^g), \  \text{where} \ p^g_i(\boldsymbol{s}^g) = \frac{\exp(\text{sim}(q, M_i^g)/\lambda)}{\sum_{j=1}^n \exp(\text{sim}(q, M_j^g)/\lambda)}, \forall i \in \{1, \dots, n \}.
+\end{equation}
+where  \( H^g \) quantifies the uncertainty of matching \( q \) to memories at granularity \( g \). $\lambda$ is a hyperparameter to control the degree of entropy, and analyzed in Appendix \ref{appendix:Hyperparameter}.
+
+\textbf{Soft Router Weights.}
+Our motivation stems from that lower entropy \( H^g \) typically reflects higher confidence in precise matches (e.g., higher confidence indicates a clear correspondence between the query and its associated memory). Conversely, higher entropy suggests more ambiguous matches (e.g., lower confidence implies uncertainty about the query's corresponding memory). To capture this behavior, we assign weights to granularities by normalizing their inverse entropy:
+\begin{equation} \label{router_weight}
+w^g = \frac{1/H^g}{\sum_{g'=1}^G 1/H^{g'}},
+\end{equation}
+where \( G \) denotes the total number of granularities. This formulation ensures that granularities with lower entropy (indicating higher certainty) are assigned greater weights. Consequently, memories are reweighted to emphasize those associated with the query's most confident granularities, eliminating the need for manual intervention. We present a theoretical analysis of granularity association and routers in Appendix \ref{appsec:theory-simple}.
+
+\subsection{Memory Retrieval and Filter}
+After constructing the multi-granularity memory associations and determining granularity weights, we retrieve relevant memories for a query \( q \) by leveraging the graph-structured memory $\{M_i, A_i\}\in \mathcal{M} \times \mathcal{A}$.
+To fully utilize inter-memory relationships, we employ the Personalized PageRank (PPR) algorithm \citep{haveliwala2002topic} for context-aware ranking. The initial relevance score for each memory node \( M_i \) is computed as a weighted aggregation across all granularities, using the router-assigned weights \( w^g \) from Equation \ref{router_weight}:
+\begin{equation}\label{equation:initscore}
+\text{score}_i = \sum_{g=1}^G w^g \cdot \text{sim}(q, M_i^g),
+\end{equation}
+where \( \text{sim}(q, M_i^g) \) measures the cosine similarity between the query embedding \( e(q) \) and the granularity-specific embedding \( e(M_i^g) \). This score reflects the query’s direct relevance to \( M_i \) across multiple granularities.
+
+Using the initial scores \( \text{score}_i \) as personalized starting probabilities, we select the top \( \alpha \) nodes as seed nodes and run the PPR algorithm on the memory association graph. This propagates relevance signals through the graph structure, emphasizing memories that are both directly relevant to the query and densely connected to other high-value memories. The final PPR scores rank memories by their global importance within the graph context. After convergence, we select the top-\( K \) nodes as candidate contexts by their final PPR scores. The impact of \( K \) is empirically analyzed in Section §~\ref{sec:Comparison-Analysis}.
+
+\textbf{LLM-Based Redundancy Filtering.}
+To minimize noise and eliminate redundancy in the retrieved multi-granularity memories, we employ an LLM-based filtering mechanism. This mechanism processes the top-\( K \) memories alongside the query \( q \), using a carefully designed prompt (see Appendix \ref{appendix:LLM prompts}) to identify and discard irrelevant or repetitive content. As a result, the final context provided to the response generator is refined to focus exclusively on the most critical information relevant to  \( q \), ensuring a more concise and personalized response. We present case study on multi-granularity information in Appendix \ref{appendix:CaseStudyonMulti-granularityInformationGeneration} and case study on filtering in Appendix \ref{appendix:Case Study on Multi-granularity Filter}.

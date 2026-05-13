@@ -1,0 +1,42 @@
+\section{SeCom}
+\subsection{Preliminary}
+Let $\mathcal{H} = \{\bm{c}_i\}_{i=1}^C$ represent the available conversation history between a user and an agent, which consists of $C$ sessions.
+$\bm{c}_i = \{\bm{t}_j\}_{j=1}^{T_{i}}$ denotes the $i$-th session that is composed of $T_{i}$ sequential user-agent interaction turns, with each turn $\bm{t}_j=(u_j,r_j)$ consisting of a user request $u_j$ and the corresponding response from the agent $r_j$.
+Denote the base retrieval system as $f_R$ and the response generation model as $f_{\text{LLM}}$.
+The research framework here can be defined as:
+(1) \textit{Memory construction}: construct a memory bank $\mathcal{M}$ using conversation history $\mathcal{H}$; For a turn-level memory bank, each memory unit $\bm{m}\in\mathcal{M}$ corresponds to an interaction turn $\bm{t}$, with $|\mathcal{M}|=\sum_{i=1}^C T_i$. For a session-level memory bank, each memory unit $\bm{m}$ corresponds to a session $\bm{c}$, with $|\mathcal{M}|=C$.
+(2) \textit{Memory retrieval}: given a target user request $u^*$ and context budget $N$, retrieve $N$ memory units $\{\bm{m}_n\in\mathcal{M}\}_{n=1}^N \leftarrow f_R(u^*, \mathcal{M}, N)$ that are relevant to user request $u^*$;
+(3) \textit{Response generation}: take the retrieved $N$ memory units in time order as the context and query the response generation model for response $r^*=f_{\text{LLM}}(u^*, \{\bm{m}_n\}_{n=1}^N)$.
+
+In the remainder of this section, we first elaborate on the proposed conversation segmentation model that splits each session $\bm{c}_i$ into $K_i$ topical segments $\{\bm{s}_{k}\}_{k=1}^{K_i}$ in Section~\ref{sec: method_segment}, with which we construct a segment-level memory bank with each memory unit $\bm{m}$ corresponding to a segment $\bm{s}$ and $|\mathcal{M}|=\sum_{i=1}^{C}K_i$.
+In Section~\ref{sec: method_retrieval}, we describe how to denoise memory units to enhance the accuracy of memory retrieval.
+
+\subsection{Conversation Segmentation}
+\label{sec: method_segment}
+
+\paragraph{Zero-shot Segmentation} Given a conversation session $\bm{c}$, the conversation segmentation model $f_{\mathcal{I}}$ aims to identify \textit{a set of segment indices} $\mathcal{I}=\{(p_{k}, q_{k})\}_{k=1}^{K}$, where $K$ denotes the total number of segments within the session $\bm{c}$, $p_{k}$ and $q_{k}$ represent the indexes of the first and last interaction turns for the $k$-th segment $\bm{s}_{k}$, with $p_{k} \leq q_{k}$, $p_{k+1} = q_k + 1$.
+This can be formulated as:
+\begin{equation}
+    f_{\mathcal{I}}(\bm{c}) = \{\bm{s}_k\}_{k=1}^K, \\
+    \text{where}~\bm{s}_k =\{\bm{t}_{p_k}, \bm{t}_{p_k+1}, ..., \bm{t}_{q_k}\}
+\end{equation}
+However, building a segmentation model for open-domain conversation is challenging, primarily due to the difficulty of acquiring large amounts of annotated data.
+As noted by \citet{jiang2023superdialseg}, the ambiguous nature of segmentation points complicates data collection, making the task difficult even for human annotators.
+Consequently, we employ GPT-4 as the conversation segmentation model $f_{\mathcal{I}}$ to leverage its powerful text understanding ability across various domains. To provide clearer context and facilitate reasoning, we enhance session data $\bm{c}$ by adding turn indices and role identifiers to each interaction $\bm{t}_j$ as: ``\text{Turn $j$: \textbackslash n[user]: $u_j$\textbackslash n[agent]: $r_j$}''. We empirically demonstrate that segmentation can also be accomplished  with more lightweight models, such 
+as \textit{Mistral-7B} and even \textit{RoBERTa} scale models, making our approach applicable in resource-constrained environments. Figure~\ref{fig: prompt4seg-zero-shot} in Appendix~\ref{sec: segmentation_details} presents the detailed instruction used for zero-shot conversation segmentation here. 
+
+\paragraph{Segmentation with Reflection on Limited Annotated Data}
+When a small amount of conversation data with segment annotations is available, we leverage this annotated data to inject segmentation knowledge into LLMs and better align the LLM-based segmentation model with human preferences. Inspired by the prefix-tuning technique~\citep{li2021prefix} and reflection mechanism~\citep{shinn2023reflexion,renze2024self}, we treat the segmentation prompt as the ``prefix'' and iteratively optimize it through LLM self-reflection, ultimately obtaining a segmentation guidance $\bm{G}$.
+
+Specifically, in each iteration, we first apply our segmentation model in a zero-shot manner to a batch of conversation data and select the ``hard examples'', \textit{i.e.,} the top $K$ sessions with the most significant segmentation errors based on the WindowDiff metric~\citep{pevzner2002critique}. The LLM-based segmentation model is then instructed to reflect on its mistakes given the ground-truth segmentation annotations and update the segmentation guidance $\bm{G}$. This process mirrors Stochastic Gradient Descent (SGD) optimization, \textit{i.e.,} $\boldsymbol{G}_{m+1}=\boldsymbol{G}_m-\eta \nabla \mathcal{L}\left(\boldsymbol{G}_m\right)$, where $\nabla \mathcal{L}\left(\boldsymbol{G}_m\right)$ denotes the gradient of segmentation loss, which we assume is estimated implicitly by the LLM itself and is used to adjust the next segmentation guidance $\boldsymbol{G}_{m+1}$.
+Figure~\ref{fig: prompt4rubric} shows the self-reflection prompt and Figure~\ref{fig: prompt4seg} illustrates the final prompt with the learned rubric for segmentation.
+
+\subsection{Compression based Memory Denoising}
+\label{sec: method_retrieval}
+Given a target user request $u^*$ and context budget $N$, the memory retrieval system $f_R$ retrieves $N$ memory units $\{\bm{m}_n\in\mathcal{M}\}_{n=1}^N$ from the memory bank $\mathcal{M}$ as the context in response to the user request $u^*$ .
+With the consideration that the inherent redundancy in natural language can act as noise for the retrieval system~\citep{grangier2003information, ma2021simple}, we denoise memory units by removing such redundancy via a prompt compression model $f_{Comp}$ before retrieval:
+\begin{equation}
+\{\bm{m}_n\in\mathcal{M}\}_{n=1}^N \leftarrow f_R(u^*, f_{Comp}(\mathcal{M}), N).
+\end{equation}
+Specifically, we use LLMLingua-2~\citep{pan2024llmlingua} as the denoising function $f_{Comp}$ here. 
+
