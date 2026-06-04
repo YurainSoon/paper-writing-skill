@@ -68,4 +68,6 @@ The default seven-step order has two legitimate overrides:
 1. **You are writing a position / survey / opinion paper.** Method and Experiments do not exist in the usual form. Use Intro → Background → Argument → Conclusion order. Cohort-check first — the cohort for position papers is different from empirical-work cohorts.
 2. **You are revising for a venue's resubmission and the original claims survive.** You may patch sections individually without re-running Draft 0. Still re-run the SKILL.md Section 6 pre-flight before submitting.
 
+For resubmission or post-review revision, never paste rebuttal posture into the paper body. Convert each reviewer concern into one of three forward-facing edits before drafting: a sharpened claim, a new evidence pointer, or a clearer design boundary. The paper should read as "we do X via Y, supported by Z", not "we are not doing the bad thing the reviewer worried about."
+
 Any other deviation from the order: stop and articulate why. "I want to write Abstract first because I have an idea" is the most common rationalization for skipping the discipline; the idea will still be there after you write the Final Introduction.

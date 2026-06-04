@@ -8,6 +8,7 @@ This file collects style rules that apply across every section. Section-specific
 
 - **Mean ~20 words per sentence; cap at ~40.** Split anything longer. Hard-to-parse is not the same as sophisticated.
 - **No hedging.** "We show" not "we believe / we argue / we suggest / we believe to show". Reserve hedge verbs for the Limitations section only.
+- **Forward claim, not defensive negation.** Especially after reviews, do not frame the method by denying bad interpretations: "not merely a heuristic", "does not simply concatenate", "is not ad hoc", "unlike X, we do not …". Start from what the method is: "We model X as Y", "The method decomposes X into Y and Z", "This design preserves A while reducing B". Use "unlike / not" only after the positive mechanism is clear and the contrast is technically necessary.
 - **Active voice.** "We compute X" not "X is computed".
 - **Tense.** Present for method ("we extract embeddings"); past for completed procedure ("we trained on …"). Mixing within a paragraph is OK; mixing within a clause is not.
 - **No throat-clearing.** Strike sentences that don't advance the argument:

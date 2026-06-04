@@ -112,7 +112,7 @@ Fill in plain text BEFORE opening LaTeX. Don't draft prose until all five blocks
 
 **Embedded justification**
 - "Compared with [alternative], our [module] [advantage] while [preserving] [property]."
-- "Unlike [prior approach] that [limitation], our [module] [contrasting property]."
+- "Our [module] [positive mechanism / property], which addresses [limitation] in [alternative] when [condition]."
 
 ## Self-check (16-point)
 
@@ -126,6 +126,7 @@ Fill in plain text BEFORE opening LaTeX. Don't draft prose until all five blocks
 - [ ] Each non-trivial design choice has a "why" sentence.
 - [ ] Rejected alternatives mentioned where they sharpen the choice.
 - [ ] Justification anchored in problem analysis or prior limitations.
+- [ ] No module is introduced by what it is not; each starts from its mechanism, role, or invariant.
 
 **Abstraction vs implementation**
 - [ ] Method body leads with abstractions, not configs.

@@ -159,6 +159,7 @@ Recurring conflicts pre-resolved:
 | Numbers in Method | Symbols only, values isolated to Implementation Details / Experiments | Symbol-Value-Argument rule from legacy skill |
 | Capitalization | "large language models" not "Large Language Models" | Shwartz; ACL convention |
 | Hedging | None ("We show", not "We believe") | SNL-UCSB voice rule; ML/NLP cohort default |
+| Revision posture | Forward positive claims, not defensive negation | Reviewer concerns should sharpen what the method is and proves, not make the paper sound apologetic |
 
 ---
 
@@ -186,6 +187,7 @@ Drawn from cohort observation and lessons from past submissions. Pause and check
 - **Per-benchmark hyperparameter assumptions** — what works on benchmark A may not transfer to B. Either show transfer or scope your claims to the benchmarks you actually tuned on.
 - **PDF-based reference checking** — when verifying a number you cite, pull arxiv `e-print` LaTeX source and grep the `.tex`. Do NOT trust PDF table extraction; column alignment and merged cells routinely produce silent misreads.
 - **Mis-cited baselines** — vendor blog numbers ≠ paper numbers; reproductions ≠ published numbers. Decide once which you cite and stay consistent across the main table, Abstract, and Introduction.
+- **Defensive negation after reviews** — revision prose often drifts into "our method is not merely X / does not suffer from Y / is not ad hoc" because it is reacting to reviewer criticism. Rewrite from the positive mechanism forward: "Our method models X via Y, which enables Z." Use negation only after the positive claim is established and only to mark a precise boundary or structural contrast.
 
 ---
 

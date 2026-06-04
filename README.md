@@ -26,10 +26,11 @@ When the user asks any variant of "write / draft / revise / polish the X section
 | **3. Drafting** | Write sections in enforced order: Draft 0 Intro → Method → Experiments → Related Work → Final Intro → Abstract → Conclusion. Each section has rhetorical moves + pre-writing template + self-check. | Section drafts |
 | **4. Compression** | 7 operations to reach 30–50% reduction without padding to page limit. | Submission-ready draft |
 
-Two non-obvious workflow rules baked in:
+Three non-obvious workflow rules baked in:
 
 - **Introduction is written twice** — Draft 0 before experiments to lock the claims; Final after experiments to match the evidence. This kills "framing drift" where final claims don't quite match what experiments showed.
 - **Abstract is written last** — as a compression of the Final Introduction, not a separate composition.
+- **Post-review edits stay forward-facing** — reviewer concerns are translated into positive claims, evidence pointers, or design boundaries instead of defensive negation.
 
 ---
 
@@ -151,7 +152,7 @@ When sources disagree, the skill applies a four-rule decision order: **cohort wi
 
 **Will need adaptation for**: position / survey / opinion papers (different section order), theory papers (different equation density and notation conventions), workshop submissions (different page constraints).
 
-**Out of scope**: rebuttal / response-to-reviewers writing (separate concern), figure synthesis (consider combining with SNL-UCSB's `figure_synthesis_guide.md`), data visualization, related-work mining tools.
+**Out of scope**: formal rebuttal / response-to-reviewers letters (separate concern), figure synthesis (consider combining with SNL-UCSB's `figure_synthesis_guide.md`), data visualization, related-work mining tools. Post-review edits to the paper body are in scope; the skill treats reviewer concerns as prompts to sharpen positive claims, evidence pointers, or design boundaries.
 
 ---
 
